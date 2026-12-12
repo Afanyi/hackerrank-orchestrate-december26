@@ -36,6 +36,32 @@ class Dataset:
     def tables(self) -> dict[str, list[dict]]:
         return {t: _read_table(self.root / f"{t}.sqlite", t) for t in TABLES}
 
+    @cached_property
+    def source_dates(self) -> dict[str, str | None]:
+        """Every citable record ID mapped to the date it became visible (None if undated)."""
+        index: dict[str, str | None] = {}
+        dated = {"ab_tests": ("comparison_id", "reported_on"), "ad_limits": ("limit_id", "reported_on"),
+                 "delivery_report": ("delivery_id", "delivery_date"), "outcome_reports": ("report_id", "reported_on"),
+                 "secondary_reports": ("report_id", "reported_on"),
+                 "video_segment_metrics": ("segment_report_id", "reported_on")}
+        for table, (id_col, date_col) in dated.items():
+            for row in self.tables[table]:
+                prev = index.get(row[id_col])
+                index[row[id_col]] = min(filter(None, (prev, row[date_col])))
+        for row in self.tables["ads"]:
+            index[row["ad_id"]] = None
+        for row in self.tables["case_scopes"]:
+            index[row["scope_id"]] = None
+            if row["case_id"]:
+                index[row["case_id"]] = None
+        return index
+
+    def source_visible(self, source_id: str, as_of: str) -> bool:
+        if source_id not in self.source_dates:
+            return False
+        date = self.source_dates[source_id]
+        return date is None or date <= as_of
+
     def brief(self, campaign_id: str) -> str:
         for path in sorted((self.root / "campaign_briefs").glob("*.md")):
             text = path.read_text(encoding="utf-8")

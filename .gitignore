@@ -12,3 +12,7 @@ chat_transcript.zip
 agent-trace.zip
 agent-trace/
 submission-stage/
+# generated run artifacts (shipped in code.zip, not tracked)
+code/cache/
+code/evaluation/traces/
+code/evaluation/usage.json
