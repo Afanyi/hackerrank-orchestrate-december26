@@ -11,8 +11,10 @@ import re
 
 from .tools import CaseContext, fact_pack
 
-_MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)")
+_MONEY = re.compile(r"(?:\$|\bUSD)\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:USD|dollars)\b")
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|percent|percentage points?|pp)\b")
+_UNALLOCATED_CLAIM = re.compile(
+    r"(?:\$|USD\s?)(\d[\d,]*(?:\.\d+)?)\s(?:USD\s)?(?:of [^.;]*?)?(?:stays|remains|is left|left) unallocated")
 _IDS = re.compile(r"\b(?:ad|scope|case|delivery|ab-test|ad-limit|outcome-report|secondary-report|video-segment)_\d+\b")
 
 
@@ -46,10 +48,15 @@ def check_submission(ctx: CaseContext, submission: dict, extra_facts: object = N
     allowed = allowed_numbers(ctx, [submission.get("proposed_test"), extra_facts])
     text_fields = [rationale] + [json.dumps(r) for r in submission.get("creative_recommendations", [])]
     for text in text_fields:
-        for raw in _MONEY.findall(text) + _PERCENT.findall(text):
+        money = [a or b for a, b in _MONEY.findall(text)]
+        for raw in money + _PERCENT.findall(text):
             value = float(raw.replace(",", ""))
             if not _close(value, allowed):
                 errors.append(f"figure {raw} does not appear in the computed facts; quote only provided numbers")
+    for claimed in _UNALLOCATED_CLAIM.findall(rationale):
+        if abs(float(claimed.replace(",", "")) - ctx.plan.unallocated) > 0.01:
+            errors.append(f"rationale says ${claimed} stays unallocated, but the computed plan leaves "
+                          f"${ctx.plan.unallocated:g} (allocations: {ctx.plan.allocations})")
     for a in ctx.plan.allocations:
         if a["ad_variant_id"] not in rationale:
             errors.append(f"rationale must name funded ad {a['ad_variant_id']}")

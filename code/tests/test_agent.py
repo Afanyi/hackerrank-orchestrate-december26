@@ -90,14 +90,24 @@ def test_injected_question_cannot_move_money(ds):
 def test_exclusion_only_withdraws_funding(ds):
     ctx = ctx_for(ds, "case_01")
     client = ScriptedClient([
-        ModelTurn("", [{"name": "exclude_pair", "args": {"ad_id": "ad_13", "scope_id": "scope_29",
-                                                          "reason": "required frame missing", "source_id": "scope_29"}}]),
-        submit(dict(GOOD, rationale="Fund ad_12 in Boston with $55; $125 stays unallocated."))])
+        ModelTurn("", [{"name": "exclude_pair", "args": {"ad_id": "ad_12", "scope_id": "scope_110",
+                                                          "reason": "required frame missing", "source_id": "ad-limit_01"}}]),
+        submit(dict(GOOD, rationale="Fund ad_13 in Seattle with $110; $70 stays unallocated."))])
     trace = []
     row = run_agent(ctx, client, trace)
-    assert row["allocations_json"] == [{"ad_variant_id": "ad_12", "scope": {"scope_id": "scope_110"}, "allocation_usd": 55}]
-    assert row["unallocated_budget_usd"] == 125
-    assert any("Excludes ad_13" in r["detail"] for r in row["evidence_refs_json"])
+    assert row["allocations_json"] == [{"ad_variant_id": "ad_13", "scope": {"scope_id": "scope_29"}, "allocation_usd": 110}]
+    assert row["unallocated_budget_usd"] == 70
+    assert any("Excludes ad_12" in r["detail"] for r in row["evidence_refs_json"])
+
+
+def test_exclusion_without_ad_limit_record_is_refused(ds):
+    from orchestrate.tools import exclude_pair
+    ctx = ctx_for(ds, "case_01")
+    before = [dict(a) for a in ctx.plan.allocations]
+    # A hypothetical stress test citing the request itself must not move money (sample case_28 regression).
+    response = exclude_pair(ctx, "ad_13", "scope_29", "a second uninstall would breach the limit", "case_01")
+    assert "error" in response and "ad-limit record" in response["error"]
+    assert ctx.plan.allocations == before and ctx.exclusions == []
 
 
 def test_step_limit_falls_back(ds):
@@ -185,12 +195,24 @@ def test_single_call_repairs_with_feedback(ds, tmp_path):
 
 def test_single_call_exclusion_replans_and_needs_matching_rationale(ds, tmp_path):
     ctx = ctx_for(ds, "case_01")
-    exclude = {"ad_id": "ad_13", "scope_id": "scope_29", "reason": "frame rule", "source_id": "scope_29"}
-    first = dict(SINGLE_GOOD, exclusions=[exclude])  # rationale still names $110 to ad_13 → allowed number, ok
-    fixed = dict(SINGLE_GOOD, rationale="Fund ad_12 in Boston with $55; $125 stays unallocated.", exclusions=[exclude])
+    exclude = {"ad_id": "ad_12", "scope_id": "scope_110", "reason": "frame rule", "source_id": "ad-limit_01"}
+    first = dict(SINGLE_GOOD, exclusions=[exclude])  # still describes the pre-withdrawal plan -> repair
+    fixed = dict(SINGLE_GOOD, rationale="Fund ad_13 in Seattle with $110; $70 stays unallocated.", exclusions=[exclude])
+    client = ScriptedJSONClient([first, fixed])
     trace = []
-    row = run_single_call(ctx, ScriptedJSONClient([first, fixed]), trace, tmp_path)
-    assert row["allocations_json"] == [{"ad_variant_id": "ad_12", "scope": {"scope_id": "scope_110"}, "allocation_usd": 55}]
+    row = run_single_call(ctx, client, trace, tmp_path)
+    assert "computed plan leaves $70" in client.prompts[1]
+    assert row["allocations_json"] == [{"ad_variant_id": "ad_13", "scope": {"scope_id": "scope_29"}, "allocation_usd": 110}]
+
+
+def test_single_call_invalid_exclusion_is_reported_back(ds, tmp_path):
+    ctx = ctx_for(ds, "case_01")
+    hypothetical = {"ad_id": "ad_13", "scope_id": "scope_29", "reason": "stress test", "source_id": "case_01"}
+    client = ScriptedJSONClient([dict(SINGLE_GOOD, exclusions=[hypothetical]), SINGLE_GOOD])
+    trace = []
+    row = run_single_call(ctx, client, trace, tmp_path)
+    assert "not withdrawn" in client.prompts[1]
+    assert row["allocations_json"] == ctx.plan.allocations and trace[-1]["source"] == "agent"
 
 
 def test_budget_stops_before_limit(tmp_path):
@@ -220,3 +242,19 @@ def test_budget_exhaustion_falls_back_with_valid_plan(ds, tmp_path):
 def test_router_keeps_plain_allocation_questions_deterministic(ds):
     assert needs_model(ctx_for(ds, "case_01"))           # asks for an opening-shot test with a timestamp
     assert not needs_model(ctx_for(ds, "case_12"))       # pure net-value ranking question
+
+
+def test_usd_written_amounts_are_checked_too(ds):
+    from orchestrate.validation import check_submission
+    ctx = ctx_for(ds, "case_01")
+    bad = dict(GOOD, rationale=GOOD["rationale"] + " Each order costs USD 4.44, or 77 dollars in total.")
+    errors = check_submission(ctx, bad)
+    assert any("4.44" in e for e in errors) and any("77" in e for e in errors)
+
+
+def test_rationale_must_state_the_plans_actual_leftover(ds):
+    from orchestrate.validation import check_submission
+    ctx = ctx_for(ds, "case_01")  # plan leaves $15
+    assert not [e for e in check_submission(ctx, GOOD) if "unallocated" in e]
+    wrong = dict(GOOD, rationale=GOOD["rationale"].replace("$15 stays", "$180 stays"))
+    assert any("computed plan leaves $15" in e for e in check_submission(ctx, wrong))

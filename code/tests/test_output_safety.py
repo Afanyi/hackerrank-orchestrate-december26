@@ -13,6 +13,9 @@ args = sys.argv[1:]
 out = args[args.index("-o") + 1]
 mode = os.environ["FAKE_CODEX_MODE"]
 answer = {"answer": "ok"}
+if mode == "limit":
+    print(json.dumps({"type": "error", "message": "You've hit your usage limit. Try again at 9:51 PM."}))
+    sys.exit(1)
 if mode == "leak":
     answer = {"answer": "the key is " + os.environ["FAKE_SECRET_KEY"]}
 open(out, "w").write(json.dumps(answer))
@@ -83,3 +86,14 @@ def test_codex_actions_ignores_messages_and_reasoning():
         {"type": "item.completed", "item": {"type": "agent_message"}},
         {"type": "item.started", "item": {"type": "web_search"}}, "not json"])
     assert codex_actions(stream) == ["web_search"]
+
+
+def test_usage_limit_stops_further_calls_and_refunds_budget(fake_codex, monkeypatch):
+    from orchestrate.llm import BudgetExhausted
+    monkeypatch.setenv("FAKE_CODEX_MODE", "limit")
+    with pytest.raises(BudgetExhausted, match="usage limit"):
+        fake_codex.complete_json("a", SCHEMA)
+    monkeypatch.setenv("FAKE_CODEX_MODE", "clean")  # provider would work again, but this run stops asking
+    with pytest.raises(BudgetExhausted):
+        fake_codex.complete_json("b", SCHEMA)
+    assert fake_codex.budget.used_today() == 0

@@ -97,8 +97,21 @@ def codex_actions(jsonl: str) -> list[str]:
     return actions
 
 
+def codex_error(jsonl: str) -> str:
+    """The error message from a `codex exec --json` stream, if any."""
+    for line in reversed(jsonl.splitlines()):
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") in ("error", "turn.failed"):
+            return event.get("message") or (event.get("error") or {}).get("message", "")
+    return ""
+
+
 class BudgetExhausted(RuntimeError):
-    """Raised instead of making a call that would exceed the configured daily budget."""
+    """Raised instead of making a call that would exceed the configured daily budget, or after the
+    provider reported its usage limit (later cases then fall back without further calls)."""
 
 
 class CallBudget:
@@ -123,6 +136,14 @@ class CallBudget:
             counts[key] = counts.get(key, 0) + 1
             self.path.write_text(json.dumps(counts, indent=1), encoding="utf-8")
 
+    def release(self) -> None:
+        """Give back a slot when the call failed and produced nothing."""
+        with self._lock:
+            counts = self._load()
+            key = f"{self.provider}:{date.today()}"
+            counts[key] = max(0, counts.get(key, 0) - 1)
+            self.path.write_text(json.dumps(counts, indent=1), encoding="utf-8")
+
 
 class _CachedClient:
     provider = "base"
@@ -139,8 +160,14 @@ class _CachedClient:
             entry = json.loads(path.read_text(encoding="utf-8"))
             self.ledger.record(self.model, entry["input_tokens"], entry["output_tokens"], cached=True)
             return entry
+        if getattr(self, "limit_reached", None):
+            raise BudgetExhausted(self.limit_reached)
         self.budget.acquire()
-        entry = produce()
+        try:
+            entry = produce()
+        except Exception:
+            self.budget.release()
+            raise
         path.write_text(json.dumps(entry), encoding="utf-8")
         self.ledger.record(self.model, entry["input_tokens"], entry["output_tokens"], cached=False)
         return entry
@@ -173,7 +200,11 @@ class CodexClient(_CachedClient):
                 done = subprocess.run(cmd + ["-"], input=prompt, capture_output=True, text=True,
                                       timeout=self.timeout_s, cwd=work)
                 if done.returncode != 0 or not answer_path.exists():
-                    raise RuntimeError(f"codex exec failed ({done.returncode}): {done.stderr.strip()[-400:]}")
+                    message = codex_error(done.stdout) or done.stderr.strip()[-400:]
+                    if "usage limit" in message.lower():
+                        self.limit_reached = f"codex usage limit reached: {message[:200]}"
+                        raise BudgetExhausted(self.limit_reached)
+                    raise RuntimeError(f"codex exec failed ({done.returncode}): {message[:400]}")
                 if actions := codex_actions(done.stdout):
                     raise UnsafeModelOutput(f"codex performed actions it was told not to: {sorted(set(actions))}")
                 answer_text = answer_path.read_text(encoding="utf-8")

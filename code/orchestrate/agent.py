@@ -155,10 +155,13 @@ def run_single_call(ctx: CaseContext, client, trace: list[dict], frames_dir: Pat
         answer, usage = client.complete_json(prompt, SUBMISSION_SCHEMA, images)
         trace.append({"event": "model", "step": attempt, "answer": answer, "seconds": round(time.monotonic() - started, 2),
                       "usage": {k: usage.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens")}})
+        rejected = []
         for ex in answer.get("exclusions", []):
             response = exclude_pair(ctx, ex["ad_id"], ex["scope_id"], ex["reason"], ex["source_id"])
             trace.append({"event": "tool", "name": "exclude_pair", "args": ex, "response": response})
-        errors = check_submission(ctx, answer, extra)
+            if "error" in response:
+                rejected.append(response["error"])
+        errors = rejected + check_submission(ctx, answer, extra)
         trace.append({"event": "validate", "errors": errors})
         if not errors:
             row = _merge_submission(build_row(ctx.ds, ctx.plan, request, ctx.terms), ctx, answer)

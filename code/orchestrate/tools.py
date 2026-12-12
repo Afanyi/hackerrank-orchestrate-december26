@@ -134,8 +134,11 @@ def exclude_pair(ctx: CaseContext, ad_id: str, scope_id: str, reason: str, sourc
     c = ctx.candidate(ad_id, scope_id)
     if c is None:
         return {"error": f"{ad_id} has no delivery in {scope_id}"}
-    if not reason.strip() or not ctx.ds.source_visible(source_id, ctx.request["as_of"]):
-        return {"error": "exclusion needs a reason and a source_id visible at the cutoff"}
+    limit_ids = {l["limit_id"] for l in ctx.ds.ad_limits(scope_id, ctx.request["as_of"]) if l["ad_id"] == ad_id}
+    if not reason.strip() or source_id not in limit_ids:
+        return {"error": f"not withdrawn: an exclusion must cite an ad-limit record for {ad_id} in {scope_id} "
+                         f"visible at the cutoff ({sorted(limit_ids) or 'none exist'}). Hypothetical stress tests "
+                         f"or preferences do not withdraw funding; discuss them in the rationale instead."}
     if c.rejection is None:
         c.rejection = f"excluded: {reason.strip()}"
         ctx.exclusions.append({"ad_variant_id": ad_id, "scope_id": scope_id, "reason": reason.strip(),
@@ -156,8 +159,8 @@ TOOL_SPECS = [
     {"name": "get_delivery_reports", "description": "Delivery, scope, ad and reports for any delivery_id, including "
                                                     "archive or peer deliveries named in the question.",
      "parameters": {"type": "object", "properties": {"delivery_id": {"type": "string"}}, "required": ["delivery_id"]}},
-    {"name": "exclude_pair", "description": "Withdraw funding from an (ad, scope) pair when a cited record shows it cannot "
-                                           "run (e.g. a creative requirement in an ad-limit reason it does not meet). "
+    {"name": "exclude_pair", "description": "Withdraw funding from an (ad, scope) pair when its ad-limit record (cited "
+                                           "by limit_id) shows the creative as served cannot run there. "
                                            "Returns the recomputed plan. Cannot add or raise funding.",
      "parameters": {"type": "object", "properties": {"ad_id": {"type": "string"}, "scope_id": {"type": "string"},
                                                      "reason": {"type": "string"}, "source_id": {"type": "string"}},
