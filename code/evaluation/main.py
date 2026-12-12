@@ -244,7 +244,7 @@ def write_evaluation(path: Path, results: dict[str, dict], requests: list[dict],
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_usage_report(path: Path, usage: dict) -> None:
+def write_usage_report(path: Path, usage: dict, sample_usage: dict | None = None) -> None:
     n = usage["requests"]
     rows, tot = [], Counter()
     for model, u in usage["by_model"].items():
@@ -256,6 +256,17 @@ def write_usage_report(path: Path, usage: dict) -> None:
                     "out": u["output_tokens"]})
     total_tokens = tot["in"] + tot["out"]
     src = usage.get("row_sources", {})
+    dev_note = ""
+    if sample_usage:
+        su = Counter()
+        for u in sample_usage["by_model"].values():
+            su.update(u)
+        dev_note = (f"\n## Not part of the scored run\n\n- Sample calibration run (37 sample requests, "
+                    f"`evaluation/samples/`): {su['calls']} calls ({su['calls'] - su['cached_calls']} live), "
+                    f"{su['input_tokens']:,} input / {su['output_tokens']:,} output tokens.\n"
+                    "- Development runs before the final run (integration tests and a first full run that hit the "
+                    "ChatGPT usage limit) also used the same subscription; they are documented in the development "
+                    "log, not counted here.\n")
     text = f"""# Token usage and cost
 
 Full run that produced the submitted `output.csv`: **{n} requests**.
@@ -275,7 +286,7 @@ Full run that produced the submitted `output.csv`: **{n} requests**.
 - **Marginal cost: $0.00 total, $0.00 per request.** The model runs through the Codex CLI (`codex exec`) signed in with a ChatGPT Plus subscription, so calls draw on the subscription's usage allowance and are not billed per token.
 - No per-token API price is applied because no API key was used; an API-billed equivalent would depend on OpenAI's published price for `{usage['model']}` at the time of the run.
 - Reproducing `output.csv` from the shipped cache (`code/cache/llm`) makes no model calls.
-"""
+{dev_note}"""
     path.write_text(text, encoding="utf-8")
 
 
@@ -336,7 +347,9 @@ def main() -> None:
                                   evaluate_all(ds, sample_requests, args.sample_output, args.sample_traces).values())
     write_evaluation(args.report, results, requests, contract_problems(args.output, requests), samples, sample_verdicts)
     if args.usage.exists():
-        write_usage_report(args.usage_report, json.loads(args.usage.read_text(encoding="utf-8")))
+        sample_usage_path = args.sample_traces.parent / "usage.json"
+        sample_usage = json.loads(sample_usage_path.read_text(encoding="utf-8")) if sample_usage_path.exists() else None
+        write_usage_report(args.usage_report, json.loads(args.usage.read_text(encoding="utf-8")), sample_usage)
     counts = Counter(r["verdict"] for r in results.values())
     print(f"evaluated {len(results)} cases: {dict(counts)} -> {args.report}")
 

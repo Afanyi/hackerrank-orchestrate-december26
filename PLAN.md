@@ -184,7 +184,7 @@ A contract-check script and a count of the verdicts.
 Confirm no new security-sensitive behavior is introduced.
 
 ### Phase 4: Packaging, README and interview prep
-**Status:** Not Started
+**Status:** Partial — done: code/README.md; usage report notes the sample/dev runs; code.zip built from submission-stage/ (7.7 MB, no .env/__pycache__); verified by extracting to a clean dir, fresh venv from requirements.txt, README command → byte-identical output.csv (378/378 cached), evaluator 500 PASS, 1620 tests pass; zip scan: 0 key / credential / email / home-path hits. make_transcript.sh (git-ignored) stages the Claude Code session + subagents + tool results, redacts email and .env secrets, fails closed on credential patterns, builds agent-trace.zip and chat_transcript.zip (dry run OK: 30 email redactions, root = log.txt + agent-trace.zip). log.txt validated (UTF-8, LF, 1 session start, 42 turns with all 4 labels). INTERVIEW_NOTES.md written (git-ignored). Remaining (user): exit this Claude Code session, run ./make_transcript.sh, upload code.zip, output.csv, chat_transcript.zip, take the AI interview before 2026-12-13 13:30 UTC.
 **Depends on:** Phase 3
 #### Goal
 Submission files ready to upload.

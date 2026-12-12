@@ -17,3 +17,8 @@ Full run that produced the submitted `output.csv`: **500 requests**.
 - **Marginal cost: $0.00 total, $0.00 per request.** The model runs through the Codex CLI (`codex exec`) signed in with a ChatGPT Plus subscription, so calls draw on the subscription's usage allowance and are not billed per token.
 - No per-token API price is applied because no API key was used; an API-billed equivalent would depend on OpenAI's published price for `gpt-6.1-sol` at the time of the run.
 - Reproducing `output.csv` from the shipped cache (`code/cache/llm`) makes no model calls.
+
+## Not part of the scored run
+
+- Sample calibration run (37 sample requests, `evaluation/samples/`): 23 calls (1 live), 619,725 input / 23,449 output tokens.
+- Development runs before the final run (integration tests and a first full run that hit the ChatGPT usage limit) also used the same subscription; they are documented in the development log, not counted here.

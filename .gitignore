@@ -17,3 +17,5 @@ code/cache/
 code/evaluation/traces/
 code/evaluation/usage.json
 code/evaluation/samples/
+make_transcript.sh
+INTERVIEW_NOTES.md
