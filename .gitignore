@@ -1,0 +1,21 @@
+# secrets and local environment
+.env
+.venv/
+.idea/
+__pycache__/
+.pytest_cache/
+# submission artifacts and transcript (kept out of version control per SUBMISSION.md)
+log.txt
+output.csv
+code.zip
+chat_transcript.zip
+agent-trace.zip
+agent-trace/
+submission-stage/
+# generated run artifacts (shipped in code.zip, not tracked)
+code/cache/
+code/evaluation/traces/
+code/evaluation/usage.json
+code/evaluation/samples/
+make_transcript.sh
+INTERVIEW_NOTES.md
